@@ -177,7 +177,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
                     sizeBytes = c.getLong(sizeCol),
                     albumName = (if (scoped) folder.trimEnd('/') else folder.substringBeforeLast('/', "")).substringAfterLast('/'),
                     inAppAlbum = local,
-                    ownedByCamera = ownerCol >= 0 && c.getString(ownerCol) in CAMERA_PACKAGES,
+                    ownedByCamera = ownerCol >= 0 && c.getString(ownerCol).orEmpty() in CAMERA_PACKAGES,
                     favorite = starCol >= 0 && c.getInt(starCol) != 0,
                     isMotionPhoto = !local && type == MediaType.PHOTO && c.getString(nameCol).orEmpty().startsWith("MVIMG_", true),
                     isRaw = (c.getString(mimeCol) ?: "").contains("dng", true),
@@ -215,11 +215,12 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
     }
 
     override suspend fun delete(uris: List<String>): IntentSender? = withContext(Dispatchers.IO) {
-        val parsed = uris.map(Uri::parse)
+        val parsed = uris.distinct().map(Uri::parse)
+        if (parsed.isEmpty()) return@withContext null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11+: one system dialog for all items (also covers files from a previous install).
-            val failed = parsed.filter { uri -> runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false).not() }
-            return@withContext if (failed.isEmpty()) null else MediaStore.createDeleteRequest(resolver, failed).intentSender
+            // Include our own exports in the same request. Cancelling must leave the full batch intact.
+            require(Build.VERSION.SDK_INT < 36 || parsed.size <= 2000) { "每次最多删除 2000 个文件（含实况和 RAW 配对文件）" }
+            return@withContext MediaStore.createDeleteRequest(resolver, parsed).intentSender
         }
         for (uri in parsed) {
             try {

@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import android.os.Build
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.littlekenzy.lumencam.domain.model.MediaItem
@@ -100,9 +104,23 @@ class GalleryViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0,0), GalleryState())
 
-    private val _deleteRequests = MutableSharedFlow<IntentSender>(extraBufferCapacity = 1)
-    /** Android 10+ may ask the user to confirm deletes – the UI launches these. */
-    val deleteRequests: SharedFlow<IntentSender> = _deleteRequests
+    private val _deleteRequests = Channel<IntentSender>(Channel.BUFFERED)
+    val deleteRequests = _deleteRequests.receiveAsFlow()
+    private var deleteResult: CompletableDeferred<Boolean>? = null
+    private var deleting = false
+
+    fun onDeleteResult(granted: Boolean) { deleteResult?.complete(granted) }
+
+    private suspend fun requestDelete(sender: IntentSender): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        deleteResult = result
+        return try {
+            _deleteRequests.send(sender)
+            result.await()
+        } finally {
+            deleteResult = null
+        }
+    }
 
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val errors: SharedFlow<String> = _errors
@@ -111,10 +129,30 @@ class GalleryViewModel @Inject constructor(
     fun clearSelection() { _selection.value = emptySet() }
 
     fun delete(items: List<MediaItem>) = viewModelScope.launch {
-        runCatching { deleteMedia(items) }
-            .onSuccess { sender -> sender?.let { _deleteRequests.tryEmit(it) } }
-            .onFailure { _errors.tryEmit("删除失败：${it.message}") }
-        clearSelection()
+        if (deleting || items.isEmpty()) return@launch
+        deleting = true
+        try {
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                // Android 10 grants access to one foreign file at a time. It does not perform the delete.
+                val uris = items.flatMap { listOfNotNull(it.uri, it.rawCompanionUri, it.liveVideoUri) }.distinct()
+                for (uri in uris) {
+                    val prompt = mediaRepo.delete(listOf(uri)) ?: continue
+                    if (!requestDelete(prompt)) return@launch
+                    check(mediaRepo.delete(listOf(uri)) == null) { "未取得删除权限" }
+                }
+            } else {
+                // On 11+ the system deletes the full batch after approval.
+                deleteMedia(items)?.let { requestDelete(it) }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _errors.tryEmit("删除失败：${failure.message}")
+        } finally {
+            deleting = false
+            clearSelection()
+            refresh()
+        }
     }
 
     fun deleteSelected() = delete(state.value.items.filter { it.id in _selection.value })

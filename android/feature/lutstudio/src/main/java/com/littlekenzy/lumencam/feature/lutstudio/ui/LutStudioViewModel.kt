@@ -363,7 +363,10 @@ class LutStudioViewModel @Inject constructor(
     fun backupAllTemplatesToShare() = viewModelScope.launch {
         val bytes = repo.exportAllTemplatesBackupBundle(_state.value.templates)
         val file = withContext(Dispatchers.IO) {
-            File(repo.storage.cacheDir, "LumenCam_Templates_Backup.lmlut").apply { writeBytes(bytes) }
+            File(repo.storage.cacheDir, "exports/LumenCam_Templates_Backup.lmlut").apply {
+                parentFile?.mkdirs()
+                writeBytes(bytes)
+            }
         }
         shareFile(file, "application/zip", "澄影模板备份")
     }

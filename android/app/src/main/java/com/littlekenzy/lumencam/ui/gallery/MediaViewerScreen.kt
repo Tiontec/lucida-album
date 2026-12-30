@@ -1,8 +1,5 @@
 package com.littlekenzy.lumencam.ui.gallery
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
@@ -114,8 +111,6 @@ fun MediaViewerScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showVideoMenu by remember { mutableStateOf(false) }
-    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
-    LaunchedEffect(Unit) { vm.deleteRequests.collect { deleteLauncher.launch(IntentSenderRequest.Builder(it).build()) } }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val pageIndex = pager.currentPage.coerceIn(0,items.lastIndex)
     val current = items.getOrNull(pageIndex)

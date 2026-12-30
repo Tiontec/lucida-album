@@ -147,6 +147,20 @@ enum PersonalPlanTests {
             do { _ = try PersonalPlan.read(input,catalog:catalog); preconditionFailure("bad JSON accepted") }
             catch is PlanError {}
         }
+        // Prime the URL's metadata cache, then overwrite the file with valid JSON
+        // of different sizes. Exercise multiple reads and the exact size boundary.
+        _ = try input.resourceValues(forKeys:[.fileSizeKey])
+        var padded = try plan.json()
+        padded.append(Data(repeating:0x20,count:PersonalPlan.byteLimit-padded.count))
+        try padded.write(to:input,options:.atomic)
+        let atLimit = try PersonalPlan.read(input,catalog:catalog)
+        precondition(atLimit == plan)
+        padded.append(0x20)
+        try reject(padded)
+        try plan.json().write(to:input,options:.atomic)
+        let afterReplace = try PersonalPlan.read(input,catalog:catalog)
+        precondition(afterReplace == plan)
+        print("PASS same-URL replacements, multi-chunk read and exact 256 KB limit")
         try reject(Data(repeating:0,count:PersonalPlan.byteLimit+1))
         try reject(Data("{".utf8))
         var bad = plan; bad.version = 99

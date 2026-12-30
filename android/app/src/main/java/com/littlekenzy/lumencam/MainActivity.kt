@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                         onIncomingLutStudioConsumed = { incomingLutStudioTrigger.value = 0 },
                         liveToVideoBridge = liveToVideoBridge,
                     )
-                    }
+                }
             }
         }
     }

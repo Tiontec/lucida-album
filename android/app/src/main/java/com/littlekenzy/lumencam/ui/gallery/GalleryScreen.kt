@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -250,12 +249,8 @@ fun GalleryScreen(
             readLauncher.launch(Permissions.READ_MEDIA)
         }
     }
-    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         vm.importUris(uris.toList(), tab == 0 && returnTab == 1)
-    }
-    LaunchedEffect(Unit) {
-        vm.deleteRequests.collect { deleteLauncher.launch(IntentSenderRequest.Builder(it).build()) }
     }
     val selecting = selectionMode || selection.isNotEmpty()
     val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -302,9 +297,6 @@ fun GalleryScreen(
         }
     }
     BackHandler { leave() }
-    LaunchedEffect(vm) {
-        vm.errors.collect { android.widget.Toast.makeText(context,it,android.widget.Toast.LENGTH_SHORT).show() }
-    }
     LaunchedEffect(filtered.isEmpty()) { if (filtered.isEmpty()) selectionMode = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)

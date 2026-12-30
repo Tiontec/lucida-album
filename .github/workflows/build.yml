@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: album-build-${{ github.ref }}
+  group: album-build-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   ios:
@@ -41,6 +41,7 @@ jobs:
             exit 1
           }
       - name: Xcode 真机 Release
+        if: "!cancelled()"
         run: |
           set -euo pipefail
           xcodegen generate
@@ -110,4 +111,42 @@ jobs:
             android/candidate.sha256
             android/badging.txt
           if-no-files-found: error
+          compression-level: 0
+  prepare:
+    name: 准备签名与完整工程
+    needs: [ios, android]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: dist
+      - name: 核对当前源码并将待签名包保留在草稿中
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(python3 tools/versions.py)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo '已有同名版本，保留原资产。'
+            exit 0
+          fi
+          (cd dist && sha256sum -c candidate.sha256)
+          git archive --format=zip -o "dist/LucidaAlbum-$tag-source.zip" HEAD
+          unzip -tq "dist/LucidaAlbum-$tag-source.zip"
+          echo "$GITHUB_SHA" > dist/commit.txt
+          gh release create "signing-$GITHUB_RUN_ID" --draft --target "$GITHUB_SHA" --title "澄影相册 $tag · 待签名（不公开）" --notes "构建 $GITHUB_RUN_ID · $GITHUB_SHA" dist/candidate.apk dist/candidate.sha256 dist/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: dist/*-source.zip
+          if-no-files-found: ignore
           compression-level: 0

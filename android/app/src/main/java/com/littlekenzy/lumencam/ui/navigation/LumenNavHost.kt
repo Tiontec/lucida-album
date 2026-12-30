@@ -1,7 +1,11 @@
 package com.littlekenzy.lumencam.ui.navigation
 
 import com.littlekenzy.lumencam.designsystem.glass.*
+import android.app.Activity
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,6 +56,21 @@ fun LumenNavHost(
     // Subscribe while this activity is visible. No permission prompt or full-size image decoding.
     gallery.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // A single activity-scoped launcher avoids duplicate prompts while two destinations cross-fade.
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        gallery.onDeleteResult(it.resultCode == Activity.RESULT_OK)
+    }
+    LaunchedEffect(gallery) {
+        gallery.deleteRequests.collect { prompt ->
+            runCatching { deleteLauncher.launch(IntentSenderRequest.Builder(prompt).build()) }.onFailure {
+                gallery.onDeleteResult(false)
+                Toast.makeText(context, "无法打开系统删除确认", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    LaunchedEffect(gallery) {
+        gallery.errors.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
 
     // Entry point: Android Share Sheet ("在澄影相册中编辑") opens Magic Eraser directly.
     LaunchedEffect(incomingEditUri) {
