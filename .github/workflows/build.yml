@@ -1,0 +1,113 @@
+name: 澄影相册 · 双端构建
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: album-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: 检查 Metal 并安装并校验 XcodeGen
+        run: |
+          set -euo pipefail
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Swift 语法与相册回归测试
+        run: |
+          set -eo pipefail
+          find Rebuild Tests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -swift-version 5
+          sh Tests/run.sh 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            grep 'error:' "$RUNNER_TEMP/tests.log" | head -20 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Xcode 真机 Release
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project LucidaAlbum.xcodeproj -scheme LucidaAlbum -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee "$RUNNER_TEMP/ios.log" | awk '/error:/{print "::error::" substr($0,1,600)} /BUILD (SUCCEEDED|FAILED)/ {print}'
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/LucidaAlbum.app Payload/
+          ditto -c -k --keepParent Payload LucidaAlbum-unsigned.ipa
+          unzip -tq LucidaAlbum-unsigned.ipa
+          plutil -lint Payload/LucidaAlbum.app/Info.plist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: ios/LucidaAlbum-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: 安装平台与原生工具链
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          for attempt in 1 2 3; do
+            "$sdk" 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358' && break
+            sleep 5
+          done
+          test -x "$ANDROID_HOME/ndk/28.2.13676358/ndk-build"
+      - name: 相册、编辑与液态玻璃测试和正式包编译
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=3 :app:assembleDistribution :app:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:rendering:testDebugUnitTest :feature:livetovideo:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+            grep -E '^e: |^> |^\* What went wrong|error:|FAILED|Could not |Exception:' "$RUNNER_TEMP/gradle.log" | head -35 | cut -c1-620 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: 核验独立包名、权限、对齐和渲染资源
+        run: |
+          set -euo pipefail
+          apk=candidate.apk
+          cp app/build/outputs/apk/distribution/app-distribution-unsigned.apk "$apk"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/zipalign" -c 4 "$apk"
+          "$sdk/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.lucida.album.android'" badging.txt
+          if grep -Eq 'application-debuggable|android.permission.(CAMERA|RECORD_AUDIO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION)' badging.txt; then exit 1; fi
+          unzip -Z1 "$apk" > files.txt
+          grep '^assets/shaders/' files.txt | head -3
+          sha256sum "$apk" > candidate.sha256
+          cat candidate.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            android/candidate.apk
+            android/candidate.sha256
+            android/badging.txt
+          if-no-files-found: error
+          compression-level: 0

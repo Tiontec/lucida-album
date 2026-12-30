@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="lut-exports" path="lutstudio/exports/" />
+    <external-files-path name="lut-documents" path="Pictures/LumenCam/LUTs/Exports/" />
+    <files-path name="lut-documents-internal" path="LumenCam/LUTs/Exports/" />
+</paths>

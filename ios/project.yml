@@ -1,0 +1,62 @@
+name: LucidaAlbum
+options:
+  bundleIdPrefix: com.lucida.album
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_BITCODE: NO
+targets:
+  LucidaAlbum:
+    type: application
+    platform: iOS
+    sources:
+      - path: Rebuild/Sources
+      - path: Rebuild/Resources/StyleBridge.html
+        buildPhase: resources
+      - path: LICENSES/Shalielie-MIT.txt
+        buildPhase: resources
+      - path: LICENSES/DistortionWaves-MIT.txt
+        buildPhase: resources
+      - path: LICENSES/MI-GAN-MIT.txt
+        buildPhase: resources
+      - path: Rebuild/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lucida.album.ios
+        PRODUCT_NAME: LucidaAlbum
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_EMIT_LOC_STRINGS: NO
+    info:
+      path: Rebuild/Info.plist
+      properties:
+        CFBundleDisplayName: 澄影相册
+        CFBundleName: 澄影相册
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UIRequiresFullScreen: true
+        UILaunchScreen:
+          UIColorName: LaunchBG
+          UIImageName: LaunchIcon
+          UIImageRespectsSafeAreaInsets: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIViewControllerBasedStatusBarAppearance: true
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIUserInterfaceStyle: Dark
+        UIFileSharingEnabled: false
+        CADisableMinimumFrameDurationOnPhone: true
+        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
+        NSPhotoLibraryAddUsageDescription: 澄影相册需要将你导入或编辑的照片、实况和视频保存到系统照片库。
+        NSPhotoLibraryUsageDescription: 澄影相册需要读取你选择的照片和视频，用于浏览、整理和编辑。删除操作会同步到系统照片库。

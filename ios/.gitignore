@@ -1,0 +1,6 @@
+LucidaAlbum.xcodeproj/
+build/
+DerivedData/
+*.ipa
+.DS_Store
+Rebuild/Info.plist
