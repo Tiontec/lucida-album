@@ -44,7 +44,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         out=Path(tmp)/'signed.apk'
         command("apksigner","sign","--ks",str(args.keystore),"--ks-key-alias","lucida-album","--ks-pass","file:"+str(args.pass_file),
-                "--v1-signing-enabled","false","--v2-signing-enabled","true","--v3-signing-enabled","false","--v4-signing-enabled","false",
+                "--alignment-preserved","true","--v1-signing-enabled","false","--v2-signing-enabled","true","--v3-signing-enabled","false","--v4-signing-enabled","false",
                 "--out",str(out),str(args.candidate))
         verification=command("apksigner","verify","--verbose","--print-certs",str(out))
         require("certificate SHA-256 digest: "+cert in verification and "Number of signers: 1" in verification and

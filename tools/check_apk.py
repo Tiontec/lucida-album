@@ -12,7 +12,7 @@ tools=max(dirs,key=lambda d: tuple(map(int,d.name.split('.'))))
 apk=Path(sys.argv[1])
 def run(cmd,*args):
     return subprocess.check_output([str(tools/cmd),*args,str(apk)],text=True)
-run('zipalign','-c','4')
+run('zipalign','-c','-P','16','4')
 info=run('aapt','dump','badging')
 check(f"package: name='com.lucida.album.android' versionCode='{build}' versionName='{version}'" in info,'applicationId/version')
 check('application-debuggable' not in info and "application-label:'澄影相册'" in info,'label and debuggable')

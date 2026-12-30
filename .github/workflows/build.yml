@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon --max-workers=3 :app:assembleDistribution :app:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:rendering:testDebugUnitTest :feature:livetovideo:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+          ./gradlew --no-daemon --max-workers=3 :app:assembleDistribution :app:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:rendering:testDebugUnitTest :feature:livetovideo:testDebugUnitTest :feature:lutstudio:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
             grep -E '^e: |^> |^\* What went wrong|error:|FAILED|Could not |Exception:' "$RUNNER_TEMP/gradle.log" | head -35 | cut -c1-620 | sed 's/^/::error::/'
             exit 1
           }
@@ -95,7 +95,7 @@ jobs:
           apk=candidate.apk
           cp app/build/outputs/apk/distribution/app-distribution-unsigned.apk "$apk"
           sdk="$ANDROID_HOME/build-tools/36.0.0"
-          "$sdk/zipalign" -c 4 "$apk"
+          "$sdk/zipalign" -c -P 16 4 "$apk"
           "$sdk/aapt" dump badging "$apk" > badging.txt
           grep -F "package: name='com.lucida.album.android'" badging.txt
           if grep -Eq 'application-debuggable|android.permission.(CAMERA|RECORD_AUDIO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION)' badging.txt; then exit 1; fi
