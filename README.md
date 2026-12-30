@@ -25,3 +25,5 @@
 2. 推送 main。等待两端构建和测试通过后，从对应签名草稿下载 candidate.apk，在经过复核的同一提交上，使用配置好 Android Build Tools 36 与 GitHub CLI 的签名机执行 `python3 tools/sign_local.py 构建编号 candidate.apk release-signature.json`。签名机私钥与口令需独立备份，严禁加入仓库。
 3. 从此次 main 提交创建 publish/ 开头的分支，仅提交并推送对应构建的 release-signature.json。该文件只包含公开签名块和校验信息，不包含私钥。禁止合并回主分支。工作流会核验构建、证书、包名和版本，在草稿中核对所有资产后正式发布并标记 Latest。
 4. 如需自动签名，先保护 main 和 android-release 环境，限制部署分支并配置 LUCIDA_STORE_B64、LUCIDA_STORE_PASS、LUCIDA_KEY_ALIAS、LUCIDA_KEY_PASS 四项环境密钥，再从受保护的 main 手动运行发布工作流。未配置时使用离线签名。
+
+仅当 iOS 目录、图标、工作流全局配置以及 Xcode 构建与测试步骤完全相同时，推送构建可复用 main 历史中已实际编译且整轮成功的 IPA。工作流会重新检查应用标识、版本、资源和权限并记录原始运行编号。手动运行双端构建可强制全量重编。

@@ -10,7 +10,52 @@ concurrency:
   group: album-build-${{ github.sha }}
   cancel-in-progress: true
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.previous.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: previous
+        name: 比较 iOS 工程、图标、Xcode 构建与测试步骤
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          previous=$(python3 tools/ios_build_input.py)
+          echo "run=$previous" >> "$GITHUB_OUTPUT"
+  reuse:
+    needs: plan
+    if: needs.plan.outputs.run != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.run }}
+      - name: 复核同源 IPA 的包名、版本、可执行文件、资源和权限
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 -c 'from release import verify_ipa; verify_ipa("dist/LucidaAlbum-unsigned.ipa")'
+          echo "iOS 原始构建 [${{ needs.plan.outputs.run }}](https://github.com/$GITHUB_REPOSITORY/actions/runs/${{ needs.plan.outputs.run }})" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum dist/LucidaAlbum-unsigned.ipa >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/LucidaAlbum-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error
   ios:
+    needs: plan
+    if: needs.plan.outputs.run == ''
     runs-on: macos-26
     timeout-minutes: 40
     defaults:
@@ -114,8 +159,12 @@ jobs:
           compression-level: 0
   prepare:
     name: 准备签名与完整工程
-    needs: [ios, android]
-    if: github.ref == 'refs/heads/main'
+    needs: [plan, ios, reuse, android]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.plan.result == 'success' && needs.android.result == 'success' &&
+      ((needs.ios.result == 'success' && needs.reuse.result == 'skipped') ||
+       (needs.ios.result == 'skipped' && needs.reuse.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
