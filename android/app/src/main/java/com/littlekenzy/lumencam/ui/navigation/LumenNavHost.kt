@@ -158,6 +158,7 @@ fun LumenNavHost(
                     nav.popBackStack(Routes.GALLERY, inclusive = false)
                 },
                 onOpenMagicEraser = { uri -> nav.navigate(Routes.magicEraser(uri)) },
+                onOpenLutStudio = { nav.navigate(Routes.LUT_STUDIO) },
             )
             }
         }

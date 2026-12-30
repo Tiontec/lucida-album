@@ -16,6 +16,10 @@ import com.littlekenzy.lumencam.domain.repository.MediaRepository
 import com.littlekenzy.lumencam.domain.repository.ProcessOptions
 import com.littlekenzy.lumencam.domain.usecase.ExportEditedImageUseCase
 import com.littlekenzy.lumencam.domain.usecase.ObserveGalleryUseCase
+import com.littlekenzy.lumencam.domain.repository.DeviceProfileRepository
+import com.littlekenzy.lumencam.feature.lutstudio.data.LutStudioRepository
+import com.littlekenzy.lumencam.feature.lutstudio.domain.ApplyLookUseCase
+import com.littlekenzy.lumencam.feature.lutstudio.domain.LutStudioSessionBridge
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,6 +46,8 @@ data class Stamp(val style:Int=0, val brand:Int=0, val opacity:Int=85, val size:
 data class EditorState(
     val stamp: Stamp = Stamp(),
     val cameraMark: Int = 0,
+    val studioName: String? = null,
+    val studioRevision: Int = 0,
     val item: MediaItem? = null,
     val preview: ImageBitmap? = null,
     val look: LookState = LookState(),
@@ -70,6 +76,10 @@ class EditorViewModel @Inject constructor(
     private val processor: ImageProcessor,
     private val prefs: com.littlekenzy.lumencam.domain.repository.SettingsRepository,
     private val exportImage: ExportEditedImageUseCase,
+    private val studio: LutStudioSessionBridge,
+    studioRepo: LutStudioRepository,
+    applyLook: ApplyLookUseCase,
+    profiles: DeviceProfileRepository,
 ) : ViewModel() {
 
     private val mediaId: Long = savedState.get<Long>("id") ?: savedState.get<String>("id")?.toLongOrNull() ?: -1L
@@ -83,7 +93,10 @@ class EditorViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val initial = prefs.settings.first()
-            _state.update { it.copy(cameraMark=initial.captureMark,stamp=Stamp(opacity=initial.markOpacity)) }
+            _state.update { it.copy(
+                cameraMark = initial.captureMark,
+                stamp = Stamp(style = initial.captureMark, opacity = initial.markOpacity),
+            ) }
             val item = observeGallery().first().firstOrNull { it.id == mediaId }
             if (item == null) {
                 _state.update { it.copy(error = "未找到照片") }
@@ -94,10 +107,33 @@ class EditorViewModel @Inject constructor(
                 _state.update { s -> s.copy(error = "无法打开照片，请检查原图和相册权限。") }
                 return@launch
             }
-            _state.map { Triple(it.look,it.rotation,it.stamp) }
+            if (studio.editorLook.value == null) {
+                try {
+                    studioRepo.getLaunchTemplate()?.let { template ->
+                        val tier = initial.tierOverride ?: profiles.profile().detectedTier
+                        if (studio.editorLook.value == null) applyLook.applyTemplate(template, tier)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    studio.clearEditorLook()
+                    _state.update { it.copy(error = "无法读取默认模板，已打开原图。") }
+                }
+            }
+            launch {
+                studio.editorLook.collect { selected ->
+                    if (selected != null) _state.update { it.copy(
+                        look = selected.look,
+                        studioName = selected.name,
+                        studioRevision = it.studioRevision + 1,
+                    ) }
+                }
+            }
+            // Different 3D LUTs may have identical built-in filter/curve parameters.
+            _state.map { Triple(it.look, it.rotation, it.stamp) to it.studioRevision }
                 .distinctUntilChanged()
                 .debounce(70)
-                .collect { (look, rotation, stamp) -> renderPreview(look, rotation, stamp) }
+                .collect { (params, _) -> renderPreview(params.first, params.second, params.third) }
         }
     }
 
@@ -120,7 +156,14 @@ class EditorViewModel @Inject constructor(
         viewModelScope.launch { prefs.update { it.copy(captureMark=value,markOpacity=opacity) } }
     }
     fun setTab(tab: EditorTab) = _state.update { it.copy(tab = tab) }
-    fun setFilter(f: FilterPreset) = _state.update { it.copy(look = it.look.copy(filter = f)) }
+    fun setFilter(f: FilterPreset) {
+        studio.clearEditorLook()
+        _state.update { it.copy(
+            look = it.look.copy(filter = f),
+            studioName = null,
+            studioRevision = it.studioRevision + 1,
+        ) }
+    }
     fun setIntensity(v: Float) = _state.update { it.copy(look = it.look.copy(filterIntensity = v)) }
     fun setAdjustments(a: LookAdjustments) = _state.update { it.copy(look = it.look.copy(adjustments = a)) }
     fun setCurve(c: ToneCurve) = _state.update { it.copy(look = it.look.copy(curve = c)) }
@@ -145,7 +188,14 @@ class EditorViewModel @Inject constructor(
         s.copy(cropAspect = a, crop = listOf(l, t, l + w, t + h))
     }
 
-    fun resetAll() = _state.update { it.copy(stamp=Stamp(),look = LookState(), rotation = 0, crop = listOf(0f, 0f, 1f, 1f), cropAspect = CropAspect.FREE) }
+    fun resetAll() {
+        studio.clearEditorLook()
+        _state.update { it.copy(
+            stamp = Stamp(), look = LookState(), rotation = 0,
+            crop = listOf(0f, 0f, 1f, 1f), cropAspect = CropAspect.FREE,
+            studioName = null, studioRevision = it.studioRevision + 1,
+        ) }
+    }
 
     fun export() {
         val st = _state.value

@@ -78,6 +78,7 @@ fun EditorScreen(
     onBack: () -> Unit,
     onDone: (String) -> Unit,
     onOpenMagicEraser: (String) -> Unit = {},
+    onOpenLutStudio: () -> Unit = {},
     vm: EditorViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -189,14 +190,15 @@ fun EditorScreen(
                         var category by remember(state.look.filter.category) { mutableStateOf(state.look.filter.category) }
                         val presets = remember(category) { FilterPreset.byCategory(category) }
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterCategory.entries.forEach { cat ->
                                     GlassChip(cat.label, cat == category, { category = cat }, overGpuGlass = false, contentDescription = "分类 ${cat.label}")
                                 }
+                                GlassChip(state.studioName ?: "LUT 素材库", state.studioName != null, onOpenLutStudio, overGpuGlass = false)
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 presets.forEach { f ->
-                                    StyleSwatchChip(f, f.id == state.look.filter.id, { vm.setFilter(f) })
+                                    StyleSwatchChip(f, state.studioName == null && f.id == state.look.filter.id, { vm.setFilter(f) })
                                 }
                             }
                             PhotographicStylePad(
@@ -250,7 +252,7 @@ fun EditorScreen(
                         }
                         LabeledSlider("大小",mark.size.toFloat(),{vm.setStamp(mark.copy(size=it.roundToInt()))},"${mark.size}%",range=55f..145f)
                         LabeledSlider("透明度",mark.opacity.toFloat(),{vm.setStamp(mark.copy(opacity=it.roundToInt()))},"${mark.opacity}%",range=30f..100f)
-                        Text("拍摄时自动添加澄影水印",color=Color.White)
+                        Text("下次编辑照片时默认添加水印",color=Color.White)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             listOf("关闭","药丸","文字").forEachIndexed { index,label ->
                                 GlassChip(label,state.cameraMark==index,{vm.cameraMark(index)},overGpuGlass=false)

@@ -1128,15 +1128,18 @@ final class DualAlbumViewController: UIViewController, UICollectionViewDataSourc
                 var actions:[(String,()->Void)] = []
                 for entry in (try? PlanRuntime.library.all()) ?? [] {
                     let ids = Set(UserDefaults.standard.stringArray(forKey:"works."+entry.file.lastPathComponent) ?? [])
+                    guard !ids.isEmpty else { continue }
                     actions.append((entry.plan.name,{ self.setFilter(entry.plan.name) { ids.contains($0.id) } }))
                 }
-                self.toolsMenu("按个人方案",actions.isEmpty ? "还没有保存方案":nil,options:actions)
+                actions.append(("查看由澄影拍摄的照片",{ self.showCameraSources() }))
+                actions.append(("打开本机相簿",{ self.shelves(nil) }))
+                self.toolsMenu("按个人方案","澄影相机中的个人方案和作品分组保存在相机内，不能自动同步到独立相册。可在相机中查看原分组，或在这里多选照片，点「操作 → 本机相簿」重新分组。",options:actions)
             }),
             ("查找相同静态图",{ scan(1) }),("查找相似画面",{ scan(2) })
         ])
     }
     @objc private func filterAlbum() {
-        let menu = UIAlertController(title:"筛选相册",message:"镜头与焦距按澄影记录的主画面视角筛选，调色按可还原的配方记录筛选。",preferredStyle:.actionSheet)
+        let menu = UIAlertController(title:"筛选相册",message:"镜头与焦距使用本机原片的镜头和等效焦距信息，跳过仅在 iCloud 中的原件和信息不全的项目。调色按可还原的配方记录筛选。",preferredStyle:.actionSheet)
         menu.addAction(UIAlertAction(title:oldestFirst ? "按时间从新到旧":"按时间从旧到新",style:.default) { _ in
             self.oldestFirst.toggle(); self.setFilter(self.filterName,self.filtering)
         })
@@ -1156,18 +1159,15 @@ final class DualAlbumViewController: UIViewController, UICollectionViewDataSourc
             })
         }
         for name in ["前置","超广角","主摄视角","长焦视角"] {
-            menu.addAction(UIAlertAction(title:name,style:.default) { _ in self.indexFilter(name) { LensInfo.read($0)?.name == name } })
+            menu.addAction(UIAlertAction(title:name,style:.default) { _ in self.lensFilter(name) { $0.name == name } })
         }
         menu.addAction(UIAlertAction(title:"指定等效焦距…",style:.default) { _ in
-            let box = UIAlertController(title:"等效焦距（mm）",message:"匹配估算值 ± 2 mm",preferredStyle:.alert)
+            let box = UIAlertController(title:"等效焦距（mm）",message:"匹配 35 mm 等效焦距 ± 2 mm",preferredStyle:.alert)
             box.addTextField { $0.keyboardType = .numberPad; $0.placeholder = "例如 24" }
             box.addAction(UIAlertAction(title:"取消",style:.cancel))
             box.addAction(UIAlertAction(title:"筛选",style:.default) { [weak box] _ in
                 guard let n = Int(box?.textFields?.first?.text ?? ""),(1...10000).contains(n) else { return }
-                self.indexFilter("\(n)mm") { id in
-                    guard let info = LensInfo.read(id) else { return false }
-                    return abs(info.mm-n) <= 2
-                }
+                self.lensFilter("\(n)mm") { $0.mm > 0 && abs($0.mm-n) <= 2 }
             })
             self.present(box,animated:true)
         })
@@ -1184,6 +1184,34 @@ final class DualAlbumViewController: UIViewController, UICollectionViewDataSourc
         menu.addAction(UIAlertAction(title:"取消",style:.cancel)); menu.popoverPresentationController?.sourceView = titleLabel
         present(menu,animated:true)
     }
+    private func lensFilter(_ title:String, _ matches:@escaping (LensInfo) -> Bool) {
+        let pool = allEntries
+        let box = UIAlertController(title:"筛选 · " + title,message:"仅读取本机原片信息…",preferredStyle:.alert)
+        var worker:Task<Void,Never>?
+        box.addAction(UIAlertAction(title:"取消",style:.cancel) { _ in worker?.cancel() })
+        present(box,animated:true) { [weak self, weak box] in
+            worker = Task.detached(priority:.utility) { [weak self, weak box] in
+                var selected = Set<String>()
+                for (i,entry) in pool.enumerated() {
+                    guard !Task.isCancelled else { return }
+                    if let info = await LensInfo.local(entry), matches(info) { selected.insert(entry.id) }
+                    if i % 25 == 0 {
+                        await MainActor.run { [weak box] in
+                            box?.message = "仅读取本机原片信息 · \(i+1) / \(pool.count)"
+                        }
+                    }
+                }
+                let ids = selected
+                await MainActor.run { [weak self, weak box] in
+                    guard !Task.isCancelled, let box = box, !box.isBeingDismissed else { return }
+                    box.dismiss(animated:true) {
+                        self?.setFilter(title) { ids.contains($0.id) }
+                    }
+                }
+            }
+        }
+    }
+
     private func indexFilter(_ title:String,_ predicate:@escaping (String)->Bool) {
         let ids = allEntries.map { $0.id }
         titleLabel.text = "筛选中…"

@@ -464,7 +464,7 @@ fun LookBuilderContent(
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("名称") }, singleLine = true)
                     OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("分类") }, singleLine = true)
                     OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text("标签") }, singleLine = true)
-                    SwitchRow("启动相机时应用", onLaunch) { onLaunch = it }
+                    SwitchRow("打开编辑器时应用", onLaunch) { onLaunch = it }
                     Text("设置范围", style = MaterialTheme.typography.labelMedium)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TemplateApplyScope.entries.forEach { s ->

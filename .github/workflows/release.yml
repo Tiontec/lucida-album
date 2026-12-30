@@ -1,0 +1,126 @@
+name: 澄影相册 · 双端正式发布
+on:
+  push:
+    branches: ['publish/**']
+    paths: ['release-signature.json']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 双端构建的成功运行编号（仅限已配置受保护签名环境的 main）
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: album-publication
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'Tiontec/lucida-album'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+      source: ${{ steps.check.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          source=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$(git rev-parse HEAD^)" = "$source"
+            test "$(git diff --name-only HEAD^ HEAD)" = release-signature.json
+            test "$(jq -r .source release-signature.json)" = "$source"
+            run=$(jq -r .run release-signature.json)
+          else
+            test "$GITHUB_REF" = refs/heads/main
+            test "$source" = "$GITHUB_SHA"
+            test "${{ github.ref_protected }}" = true
+            run="$INPUT_ID"
+          fi
+          [[ "$run" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$source" '.head_sha==$sha and .head_branch=="main" and .path==".github/workflows/build.yml" and .conclusion=="success"'
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+  sign:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: android-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validate.outputs.run }}
+          path: dist
+      - name: 校验待签名文件和应用标识
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c candidate.sha256)
+          python3 tools/check_apk.py dist/candidate.apk
+      - name: 合并离线签名块
+        if: github.event_name == 'push'
+        run: python3 tools/attach_signature.py dist/candidate.apk release-signature.json signed.apk
+      - name: 受保护环境自动签名
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          STORE_B64: ${{ secrets.LUCIDA_STORE_B64 }}
+          STORE_PASS: ${{ secrets.LUCIDA_STORE_PASS }}
+          KEY_ALIAS: ${{ secrets.LUCIDA_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.LUCIDA_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$STORE_B64" && test -n "$STORE_PASS" && test -n "$KEY_ALIAS" && test -n "$KEY_PASS" || exit 1
+          store=$(mktemp "$RUNNER_TEMP/album.XXXXXXXX")
+          trap 'unlink "$store"' EXIT
+          printf %s "$STORE_B64" | base64 -d > "$store"
+          unset STORE_B64
+          sdk=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$sdk" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out signed.apk dist/candidate.apk
+      - run: python3 tools/check_apk.py signed.apk --signed
+      - uses: actions/upload-artifact@v4
+        with:
+          path: signed.apk
+          name: signed
+          compression-level: 0
+          if-no-files-found: error
+  publish:
+    needs: [validate, sign]
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios
+          run-id: ${{ needs.validate.outputs.run }}
+          github-token: ${{ github.token }}
+          path: dist
+      - name: 复核正式证书、IPA、工程与说明，发布并标记为最新版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.validate.outputs.source }}
+          BUILD_RUN: ${{ needs.validate.outputs.run }}
+        run: |
+          python3 tools/check_apk.py dist/signed.apk --signed
+          python3 tools/release.py

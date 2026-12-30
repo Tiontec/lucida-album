@@ -2,6 +2,28 @@ import UIKit
 import Photos
 import AVFoundation
 
+/// Only style controls travel between edits. Never remember a location, a caption,
+/// the custom text or a previous photo's "off" switch.
+private enum AlbumWatermarkDefaults {
+    static let key = "lucida.album.watermark.style.v1"
+    static let limits:[String:ClosedRange<Double>] = [
+        "版式":0...9, "标识":0...5, "大小":50...160, "透明度":0...100, "折射":0...100,
+        "参数":0...1, "日期":0...1
+    ]
+    static func save(_ plan:AlbumEditPlan) {
+        let settings = Dictionary(uniqueKeysWithValues:limits.keys.map { ($0,plan[$0]) })
+        UserDefaults.standard.set(settings,forKey:key)
+    }
+    static func apply(to plan:inout AlbumEditPlan) {
+        guard let settings = UserDefaults.standard.dictionary(forKey:key) else { return }
+        for (id,range) in limits {
+            if let value = (settings[id] as? NSNumber)?.doubleValue, range.contains(value) {
+                plan[id] = value.rounded()
+            }
+        }
+    }
+}
+
 final class AlbumEditor: UIViewController {
     private let media: AlbumMedia
     private let action: AlbumAction
@@ -23,6 +45,7 @@ final class AlbumEditor: UIViewController {
     init(media: AlbumMedia, action: AlbumAction) {
         self.media = media; self.action = action; plan = media.initial
         super.init(nibName:nil, bundle:nil)
+        if action == .watermark { AlbumWatermarkDefaults.apply(to:&plan) }
         modalPresentationStyle = .fullScreen
         previews.maxConcurrentOperationCount = 1
         previews.qualityOfService = .userInitiated
@@ -341,13 +364,32 @@ final class AlbumEditor: UIViewController {
     private func editOptions() {
         let box = UIAlertController(title:"编辑工具",message:"长按查看原片，横向拖动可分屏对比。画笔工具请使用按住对比。",preferredStyle:.actionSheet)
         if action == .watermark {
-            let prefs = UserDefaults.standard
-            for (key,title) in [("captureMark","拍摄时自动加澄影水印"),("plainMark","拍摄时使用简洁文字"),("darkMark","加深拍摄药丸底色")] {
-                let enabled = prefs.bool(forKey:key)
-                box.addAction(UIAlertAction(title:(enabled ? "关闭" : "开启") + title,style:.default) { _ in
-                    prefs.set(!enabled,forKey:key)
+            box.message = "下次打开水印时可沿用当前样式。只记住版式、标识、大小、透明度、折射和日期、参数开关，不记录位置或自定义文字。"
+            box.addAction(UIAlertAction(title:"将当前样式设为默认水印",style:.default) { _ in
+                AlbumWatermarkDefaults.save(self.plan)
+            })
+            if UserDefaults.standard.object(forKey:AlbumWatermarkDefaults.key) != nil {
+                box.addAction(UIAlertAction(title:"套用已保存的水印样式",style:.default) { _ in
+                    self.record()
+                    AlbumWatermarkDefaults.apply(to:&self.plan)
+                    self.plan["关闭"] = 0
+                    self.refresh()
+                })
+                box.addAction(UIAlertAction(title:"取消默认水印样式",style:.default) { _ in
+                    UserDefaults.standard.removeObject(forKey:AlbumWatermarkDefaults.key)
                 })
             }
+            box.addAction(UIAlertAction(title:"使用简洁文字",style:.default) { _ in
+                self.record()
+                self.plan["版式"] = 5; self.plan["标识"] = 0; self.plan["关闭"] = 0
+                self.refresh()
+            })
+            box.addAction(UIAlertAction(title:"加深玻璃药丸底色",style:.default) { _ in
+                self.record()
+                self.plan["版式"] = 0; self.plan["关闭"] = 0
+                self.plan["透明度"] = min(100,self.plan["透明度"]+20)
+                self.refresh()
+            })
         }
         if media.entry.ph?.hasAdjustments == true, media.entry.ph?.canPerform(.content) == true {
             box.addAction(UIAlertAction(title:"还原系统原件",style:.destructive) { [weak self] _ in

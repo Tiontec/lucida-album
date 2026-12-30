@@ -34,6 +34,21 @@ import javax.inject.Singleton
 /** Bridge staging incoming share/drag-drop LUT files & live camera frame into LUT Studio UI. */
 @Singleton
 class LutStudioSessionBridge @Inject constructor() {
+    // An explicit Studio selection applies to the current editor, or to the next photo opened from Gallery.
+    // Keep it in step with the in-process ActiveLut3DRegistry rather than restoring a partial look after restart.
+    class EditorLook(val name: String, val look: LookState)
+    private val _editorLook = MutableStateFlow<EditorLook?>(null)
+    val editorLook = _editorLook.asStateFlow()
+
+    fun publishEditorLook(name: String, look: LookState) {
+        _editorLook.value = EditorLook(name, look)
+    }
+
+    fun clearEditorLook() {
+        _editorLook.value = null
+        ActiveLut3DRegistry.clear()
+    }
+
     data class PendingImport(
         val uris: List<String> = emptyList(),
         val pastedUrl: String? = null,
@@ -272,6 +287,7 @@ class ApplyLookUseCase @Inject constructor(
     private val repo: LutStudioRepository,
     private val settingsRepo: SettingsRepository,
     private val trackUsage: TrackUsageUseCase,
+    private val bridge: LutStudioSessionBridge,
 ) {
     data class ApplySummary(val summaryText: String, val downsampleNote: String? = null)
 
@@ -385,6 +401,13 @@ class ApplyLookUseCase @Inject constructor(
             }
             next
         }
+        val applied = settingsRepo.settings.first()
+        bridge.publishEditorLook(template.name, LookState(
+            filter = FilterPreset.byId(applied.lastFilterId),
+            filterIntensity = applied.filterIntensity,
+            adjustments = applied.lookAdjustments,
+            curve = applied.toneCurve,
+        ))
         trackUsage(template.id, isTemplate = true)
         ApplySummary(changes.joinToString(" · "), downsampleNote)
     }
@@ -412,6 +435,7 @@ class ApplyLookUseCase @Inject constructor(
                     activeLutStudioName = item.title,
                 )
             }
+            bridge.publishEditorLook(item.title, LookState(filterIntensity = intensity))
             trackUsage(item.id, isTemplate = false)
             ApplySummary("${item.title} · ${(intensity * 100).toInt()}%", note)
         }
